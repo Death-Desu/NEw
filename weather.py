@@ -1,6 +1,8 @@
 import requests 
 
-city = input("Enter the name of the city: ")
+import sys
+
+city = sys.argv[1] if len(sys.argv) > 1 else input("Enter the name of the city: ")
 
 token = "aec3901ebd406cbf3cc93c0a668bb0df"
 

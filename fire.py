@@ -6,7 +6,7 @@ import io
 import reverse_geocoder as rg
 
 if __name__ == "__main__":
-    file = gpd.read_file("S_Hackathon/resources/ne_110m_admin_0_countries/ne_110m_admin_0_countries.shp")
+    file = gpd.read_file("resources/ne_110m_admin_0_countries/ne_110m_admin_0_countries.shp")
 
     india = file[file["ADMIN"] == "India"]
 

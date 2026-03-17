@@ -22,6 +22,34 @@ export default function App() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [stats, setStats] = useState({ total: 0, day: 0, night: 0 })
+  const [logs, setLogs] = useState("")
+  const [running, setRunning] = useState(false)
+  const [showControlCenter, setShowControlCenter] = useState(false)
+
+  const runCommand = async (endpoint, payload=null) => {
+    setRunning(true)
+    setLogs(`Running ${endpoint}...\n`)
+    try {
+      const res = await fetch(`http://localhost:5000/run/${endpoint}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: payload ? JSON.stringify(payload) : undefined
+      })
+      const data = await res.json()
+      setLogs((prev) => prev + "\n" + (data.output || data.error || 'Done.'))
+    } catch (err) {
+      setLogs(`Error connecting to Python backend: ${err.message}\nMake sure that python server.py is running!`)
+    } finally {
+      setRunning(false)
+    }
+  }
+
+  const btnStyle = {
+    background: '#222', color: '#fff', border: '1px solid #444', 
+    padding: '8px', borderRadius: '6px', cursor: 'pointer',
+    fontSize: '12px', fontWeight: '600', transition: 'all 0.2s',
+    opacity: running ? 0.5 : 1
+  }
 
   const fetchData = async () => {
     try {
@@ -124,6 +152,59 @@ export default function App() {
           </div>
         )}
 
+        {/* Open Control Center Button */}
+        <button 
+          onClick={() => setShowControlCenter(!showControlCenter)}
+          style={{
+            position: 'absolute', top: 20, right: 20, zIndex: 9001,
+            background: showControlCenter ? '#fbbf24' : '#222', 
+            color: showControlCenter ? '#000' : '#fbbf24',
+            border: '1px solid rgba(255,255,255,0.2)', borderRadius: '8px',
+            padding: '10px 16px', fontSize: '13px', fontWeight: 'bold',
+            cursor: 'pointer', boxShadow: '0 4px 12px rgba(0,0,0,0.5)',
+            transition: 'all 0.2s', textTransform: 'uppercase', letterSpacing: '1px',
+            display: 'flex', alignItems: 'center', gap: '8px'
+          }}
+        >
+          {showControlCenter ? '✖ Close Panel' : '⚙️ Control Center'}
+        </button>
+
+        {/* Backend Tools Panel */}
+        {showControlCenter && (
+          <div style={{
+            position: 'absolute', top: 70, right: 20, zIndex: 9000, width: 350,
+            background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(10px)',
+            border: '1px solid rgba(255,255,255,0.1)', borderRadius: 12,
+            padding: '16px', display: 'flex', flexDirection: 'column', gap: '8px',
+            boxShadow: '0 8px 32px rgba(0,0,0,0.8)',
+            animation: 'fadeInDown 0.2s ease-out'
+          }}>
+            <h3 style={{ margin: 0, fontSize: '14px', color: '#fbbf24', textTransform: 'uppercase', letterSpacing: '1px' }}>Tools & Scripts</h3>
+          
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: '8px' }}>
+            <button disabled={running} onClick={() => runCommand('fire')} style={btnStyle}>NASA Fire</button>
+            <button disabled={running} onClick={() => runCommand('ml')} style={btnStyle}>Run ML</button>
+            <button disabled={running} onClick={() => runCommand('aqi')} style={btnStyle}>Gen AQI</button>
+            <button disabled={running} onClick={() => {
+              const city = prompt("Enter city name:", "Delhi");
+              if (city) runCommand('weather', { city });
+            }} style={btnStyle}>Weather</button>
+          </div>
+
+          <textarea 
+            readOnly 
+            value={logs} 
+            placeholder="Terminal Output..."
+            style={{ 
+              marginTop: '12px', width: '100%', height: 250, background: '#0a0a0a', 
+              color: '#32cd32', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', 
+              padding: '10px', fontFamily: 'monospace', fontSize: '11px', 
+              resize: 'none', outline: 'none', boxSizing: 'border-box'
+            }} 
+          />
+          </div>
+        )}
+
         {/* The map itself — explicit px height so Leaflet can measure it */}
         <MapContainer
           center={[20.5, 78.96]}
@@ -202,6 +283,7 @@ export default function App() {
       <style>{`
         @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.3} }
         @keyframes spin  { to{transform:rotate(360deg)} }
+        @keyframes fadeInDown { from{opacity:0; transform:translateY(-10px)} to{opacity:1; transform:translateY(0)} }
         .leaflet-container { background: #1a1a1a !important; }
       `}</style>
     </div>
