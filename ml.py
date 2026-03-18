@@ -2,7 +2,7 @@ import pandas as pd
 import requests
 from math import radians, sin, cos, sqrt, atan2
 
-df = pd.read_csv("S_Hackathon/resources/fire.csv")
+df = pd.read_csv("resources/fire.csv")
 
 
 
