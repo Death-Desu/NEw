@@ -25,6 +25,8 @@ export default function App() {
   const [logs, setLogs] = useState("")
   const [running, setRunning] = useState(false)
   const [showControlCenter, setShowControlCenter] = useState(false)
+  const [cityData, setCityData] = useState([])
+  const [fetchingCity, setFetchingCity] = useState(false)
 
   const runCommand = async (endpoint, payload=null) => {
     setRunning(true)
@@ -77,10 +79,23 @@ export default function App() {
     }
   }
 
+  const fetchCityStatus = async () => {
+    setFetchingCity(true)
+    try {
+      const res = await fetch('http://localhost:5000/api/city-status')
+      const data = await res.json()
+      setCityData(data)
+    } finally {
+      setFetchingCity(false)
+    }
+  }
+
   useEffect(() => {
     fetchData()
+    fetchCityStatus()
     const t = setInterval(fetchData, 5 * 60 * 1000)
-    return () => clearInterval(t)
+    const t2 = setInterval(fetchCityStatus, 10 * 60 * 1000)
+    return () => { clearInterval(t); clearInterval(t2); }
   }, [])
 
   const getColor = (frp) => {
@@ -169,6 +184,28 @@ export default function App() {
           {showControlCenter ? '✖ Close Panel' : '⚙️ Control Center'}
         </button>
 
+        {/* Risk Dashboard Sidebar */}
+        <div style={{
+          position: 'absolute', top: 20, left: 20, zIndex: 9000, width: 220,
+          background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(10px)',
+          border: '1px solid rgba(255,255,255,0.1)', borderRadius: 16,
+          padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px',
+          boxShadow: '0 8px 32px rgba(0,0,0,0.5)',
+        }}>
+          <h4 style={{ margin: 0, fontSize: '12px', color: '#fbbf24', textTransform: 'uppercase', letterSpacing: '1px' }}>Risk Dashboard</h4>
+          {cityData.length === 0 && <div style={{ fontSize: '11px', opacity: 0.5 }}>Connecting to backend...</div>}
+          {cityData.map(c => (
+            <div key={c.city} style={{ background: 'rgba(255,255,255,0.05)', padding: '10px', borderRadius: '8px' }}>
+              <div style={{ fontWeight: 'bold', fontSize: '12px', marginBottom: '4px' }}>{c.city}</div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px', opacity: 0.8 }}>
+                <span>Temp: {c.temp}°</span>
+                <span style={{ color: '#fbbf24' }}>Score: {c.risk}</span>
+              </div>
+            </div>
+          ))}
+          {fetchingCity && <div style={{ fontSize: '9px', color: '#0ea5e9' }}>Refreshing data...</div>}
+        </div>
+
         {/* Backend Tools Panel */}
         {showControlCenter && (
           <div style={{
@@ -219,6 +256,30 @@ export default function App() {
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/">CARTO</a>'
             maxZoom={19}
           />
+
+          {/* City Markers (from Backend) */}
+          {cityData.map((c, i) => (
+            <CircleMarker 
+              key={`city-${i}`}
+              center={[c.lat, c.lon]}
+              radius={7}
+              pathOptions={{ color: '#fff', weight: 1, fillColor: '#0ea5e9', fillOpacity: 0.8 }}
+            >
+              <Tooltip direction="top" permanent={false}>
+                <div style={{ padding: 4, minWidth: 100 }}>
+                  <div style={{ fontWeight: 'bold', borderBottom: '1px solid #ddd', pb: 2, mb: 2 }}>{c.city}</div>
+                  {c.error ? <div style={{ color: 'red' }}>Offline</div> : (
+                    <>
+                      <div>🌡️ {c.temp}°C</div>
+                      <div>💨 {c.wind} m/s</div>
+                      <div style={{ color: '#fbbf24', fontWeight: 'bold', mt: 1 }}>Risk: {c.risk}</div>
+                      <div style={{ fontSize: '9px', opacity: 0.7 }}>{c.weather}</div>
+                    </>
+                  )}
+                </div>
+              </Tooltip>
+            </CircleMarker>
+          ))}
 
           {fires.map((fire, i) => (
             <CircleMarker

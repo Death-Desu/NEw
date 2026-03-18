@@ -62,7 +62,7 @@ token = "aec3901ebd406cbf3cc93c0a668bb0df"
 
 
 def get_weather(lat, lon):
-    url = f"https://api.openweathermap.org/data/2.5/weather?q={city}&appid={token}"
+    url = f"https://api.openweathermap.org/data/2.5/weather?lat={lat}&lon={lon}&appid={token}"
 
     response = requests.get(url, timeout= 5)
 
@@ -75,14 +75,29 @@ def get_weather(lat, lon):
             "temperature": data["main"]["temp"]
         }
 
+import json
+
+risk_results = []
 for i, row in dataset.iterrows():
-
     lat, lon = cities[row["city"]]
+    try:
+        weather = get_weather(lat, lon)
+        row_data = {
+            "city": row["city"],
+            "date": str(row["date"]),
+            "fire_count": int(row["fire_count"]),
+            "total_frp": float(row["total_frp"]),
+            "temp": weather["temperature"],
+            "wind": weather["wind_speed"],
+            "humidity": weather["humidity"],
+            "risk_score": round((row["fire_count"] * row["total_frp"] * (weather["wind_speed"] / 10)) / 100, 2)
+        }
+        risk_results.append(row_data)
+    except Exception as e:
+        print(f"Error processing {row['city']}: {e}")
 
-    weather = get_weather(lat, lon)
+with open("resources/city_risk.json", "w") as f:
+    json.dump(risk_results, f)
 
-    dataset.loc[i, "wind_speed"] = weather["wind_speed"]
-    dataset.loc[i, "wind_deg"] = weather["wind_deg"]
-    dataset.loc[i, "humidity"] = weather["humidity"]
-    dataset.loc[i, "temperature"] = weather["temperature"]
+print("\nRisk calculation complete. Saved to resources/city_risk.json")
 
