@@ -1,10 +1,9 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect } from 'react'
 import { MapContainer, TileLayer, CircleMarker, Tooltip, useMap } from 'react-leaflet'
 import Papa from 'papaparse'
 import 'leaflet/dist/leaflet.css'
 import './App.css'
 
-// Forces Leaflet to recalculate map container size after mount
 function InvalidateOnMount() {
   const map = useMap()
   useEffect(() => {
@@ -22,36 +21,11 @@ export default function App() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [stats, setStats] = useState({ total: 0, day: 0, night: 0 })
-  const [logs, setLogs] = useState("")
-  const [running, setRunning] = useState(false)
-  const [showControlCenter, setShowControlCenter] = useState(false)
   const [cityData, setCityData] = useState([])
-  const [fetchingCity, setFetchingCity] = useState(false)
-
-  const runCommand = async (endpoint, payload=null) => {
-    setRunning(true)
-    setLogs(`Running ${endpoint}...\n`)
-    try {
-      const res = await fetch(`http://localhost:5000/run/${endpoint}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: payload ? JSON.stringify(payload) : undefined
-      })
-      const data = await res.json()
-      setLogs((prev) => prev + "\n" + (data.output || data.error || 'Done.'))
-    } catch (err) {
-      setLogs(`Error connecting to Python backend: ${err.message}\nMake sure that python server.py is running!`)
-    } finally {
-      setRunning(false)
-    }
-  }
-
-  const btnStyle = {
-    background: '#222', color: '#fff', border: '1px solid #444', 
-    padding: '8px', borderRadius: '6px', cursor: 'pointer',
-    fontSize: '12px', fontWeight: '600', transition: 'all 0.2s',
-    opacity: running ? 0.5 : 1
-  }
+  const [alerts, setAlerts] = useState([])
+  const [showRiskModal, setShowRiskModal] = useState(false)
+  const [selectedCityName, setSelectedCityName] = useState("")
+  const mainCities = ["Delhi", "Mumbai", "Kolkata", "Chennai", "Bengaluru", "Hyderabad"]
 
   const fetchData = async () => {
     try {
@@ -80,22 +54,35 @@ export default function App() {
   }
 
   const fetchCityStatus = async () => {
-    setFetchingCity(true)
     try {
       const res = await fetch('http://localhost:5000/api/city-status')
       const data = await res.json()
       setCityData(data)
-    } finally {
-      setFetchingCity(false)
+    } catch (e) {
+      console.error("City status fetch failed", e)
+    }
+  }
+
+  const fetchAlerts = async () => {
+    try {
+      const res = await fetch('http://localhost:5000/api/aqi-alerts')
+      const data = await res.json()
+      setAlerts(data)
+    } catch (e) {
+      console.error("Alerts fetch failed", e)
     }
   }
 
   useEffect(() => {
     fetchData()
     fetchCityStatus()
-    const t = setInterval(fetchData, 5 * 60 * 1000)
-    const t2 = setInterval(fetchCityStatus, 10 * 60 * 1000)
-    return () => { clearInterval(t); clearInterval(t2); }
+    fetchAlerts()
+    const t = setInterval(() => {
+      fetchData()
+      fetchCityStatus()
+      fetchAlerts()
+    }, 30000)
+    return () => clearInterval(t)
   }, [])
 
   const getColor = (frp) => {
@@ -127,18 +114,16 @@ export default function App() {
             animation: 'blink 1.2s ease-in-out infinite'
           }} />
           <span style={{ fontWeight: 800, fontSize: '1rem', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
-            India Fire Guard <span style={{ color: 'rgba(255,255,255,0.35)', fontWeight: 400, fontSize: '0.75rem' }}>LIVE v2.1</span>
+            India Fire Guard <span style={{ color: 'rgba(255,255,255,0.35)', fontWeight: 400, fontSize: '0.75rem' }}>DASHBOARD v3.0</span>
           </span>
         </div>
 
         <div style={{ display: 'flex', gap: '2rem', fontSize: '0.8rem', color: 'rgba(255,255,255,0.5)' }}>
           {loading ? (
-            <span style={{ color: '#ef4444' }}>● Fetching satellite data…</span>
-          ) : error ? (
-            <span style={{ color: '#ef4444' }}>⚠ {error}</span>
+            <span style={{ color: '#ef4444' }}>● Live Sync…</span>
           ) : (
             <>
-              <span><strong style={{ color: '#fff' }}>{stats.total}</strong> total alerts</span>
+              <span><strong style={{ color: '#fff' }}>{stats.total}</strong> alerts</span>
               <span><strong style={{ color: '#fbbf24' }}>{stats.day}</strong> day</span>
               <span><strong style={{ color: '#818cf8' }}>{stats.night}</strong> night</span>
             </>
@@ -146,206 +131,250 @@ export default function App() {
         </div>
       </header>
 
-      {/* ── MAP AREA ── */}
-      <div style={{ flex: 1, position: 'relative', overflow: 'hidden' }}>
-
-        {/* Loading overlay */}
-        {loading && (
-          <div style={{
-            position: 'absolute', inset: 0, zIndex: 9998,
-            display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-            background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(4px)',
-          }}>
-            <div style={{
-              width: 44, height: 44, borderRadius: '50%',
-              border: '3px solid rgba(239,68,68,0.2)', borderTopColor: '#ef4444',
-              animation: 'spin 0.9s linear infinite', marginBottom: '1rem',
-            }} />
-            <p style={{ color: '#ef4444', fontSize: '0.7rem', letterSpacing: '0.2em', textTransform: 'uppercase', fontFamily: 'monospace' }}>
-              Initializing Satellite Uplink…
-            </p>
-          </div>
-        )}
-
-        {/* Open Control Center Button */}
-        <button 
-          onClick={() => setShowControlCenter(!showControlCenter)}
-          style={{
-            position: 'absolute', top: 20, right: 20, zIndex: 9001,
-            background: showControlCenter ? '#fbbf24' : '#222', 
-            color: showControlCenter ? '#000' : '#fbbf24',
-            border: '1px solid rgba(255,255,255,0.2)', borderRadius: '8px',
-            padding: '10px 16px', fontSize: '13px', fontWeight: 'bold',
-            cursor: 'pointer', boxShadow: '0 4px 12px rgba(0,0,0,0.5)',
-            transition: 'all 0.2s', textTransform: 'uppercase', letterSpacing: '1px',
-            display: 'flex', alignItems: 'center', gap: '8px'
-          }}
-        >
-          {showControlCenter ? '✖ Close Panel' : '⚙️ Control Center'}
-        </button>
-
-        {/* Risk Dashboard Sidebar */}
+      {/* ── TOP ALERTS BANNER ── */}
+      {alerts.length > 0 && (
         <div style={{
-          position: 'absolute', top: 20, left: 20, zIndex: 9000, width: 220,
-          background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(10px)',
-          border: '1px solid rgba(255,255,255,0.1)', borderRadius: 16,
-          padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px',
-          boxShadow: '0 8px 32px rgba(0,0,0,0.5)',
+          background: '#7f1d1d', color: '#fef2f2', padding: '8px 2rem',
+          fontSize: '11px', display: 'flex', alignItems: 'center', gap: '15px',
+          zIndex: 9998, borderBottom: '1px solid rgba(255,0,0,0.3)'
         }}>
-          <h4 style={{ margin: 0, fontSize: '12px', color: '#fbbf24', textTransform: 'uppercase', letterSpacing: '1px' }}>Risk Dashboard</h4>
-          {cityData.length === 0 && <div style={{ fontSize: '11px', opacity: 0.5 }}>Connecting to backend...</div>}
-          {cityData.map(c => (
-            <div key={c.city} style={{ background: 'rgba(255,255,255,0.05)', padding: '10px', borderRadius: '8px' }}>
-              <div style={{ fontWeight: 'bold', fontSize: '12px', marginBottom: '4px' }}>{c.city}</div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px', opacity: 0.8 }}>
-                <span>Temp: {c.temp}°</span>
-                <span style={{ color: '#fbbf24' }}>Score: {c.risk}</span>
+          <span style={{ fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '5px' }}>
+            <span style={{ color: '#ff4444' }}>⚠️</span> CRITICAL AQI SPIKE:
+          </span>
+          <div style={{ display: 'flex', gap: '10px', overflowX: 'auto', whiteSpace: 'nowrap' }}>
+            {alerts.map((a, i) => (
+              <span key={i} style={{ border: '1px solid rgba(255,255,255,0.2)', padding: '2px 8px', borderRadius: '4px', background: 'rgba(0,0,0,0.2)' }}>
+                {a['City Name']}: <strong style={{ color: '#ff4444' }}>{a['AQI Value']}</strong>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ── MAIN CONTENT ── */}
+      <div style={{ flex: 1, display: 'flex', position: 'relative', overflow: 'hidden' }}>
+        
+        {/* Statistics Sidebar */}
+        <aside style={{
+          width: 340, background: '#0a0a0a', borderRight: '1px solid rgba(255,255,255,0.05)',
+          padding: '24px', display: 'flex', flexDirection: 'column', gap: '24px', zIndex: 9005,
+          overflowY: 'auto'
+        }}>
+          <h2 style={{ fontSize: '10px', color: 'rgba(255,255,255,0.4)', textTransform: 'uppercase', letterSpacing: '2px', marginBottom: '16px' }}>📊 LIVE AQI PERFORMANCE</h2>
+          
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+             <div style={{ background: 'rgba(255,255,255,0.03)', padding: '15px', borderRadius: '12px' }}>
+                <div style={{ fontSize: '9px', opacity: 0.5 }}>AVG AQI</div>
+                <div style={{ fontSize: '18px', fontWeight: 'bold' }}>
+                  {cityData.length ? (cityData.reduce((acc, c) => acc + (c.current_aqi || 0), 0) / cityData.length).toFixed(0) : '--'}
+                </div>
+             </div>
+             <div style={{ background: 'rgba(255,255,255,0.03)', padding: '15px', borderRadius: '12px', borderLeft: '3px solid #ef4444' }}>
+                <div style={{ fontSize: '9px', opacity: 0.5 }}>ACTIVE ALERTS</div>
+                <div style={{ fontSize: '18px', fontWeight: 'bold' }}>{alerts.length}</div>
+             </div>
+          </div>
+
+          <div style={{ flex: 1, overflowY: 'auto', paddingRight: '10px' }}>
+             <h3 style={{ fontSize: '10px', color: '#fbbf24', marginBottom: '15px', textTransform: 'uppercase', letterSpacing: '1px' }}>🏢 PRIORITY AQI WATCHLIST</h3>
+             {[...cityData]
+               .sort((a, b) => (b.predicted_hike || 0) - (a.predicted_hike || 0))
+               .slice(0, 10)
+               .map(c => (
+                <div key={c.city} style={{ marginBottom: '20px', padding: '12px', background: 'rgba(255,255,255,0.02)', borderRadius: '10px', border: '1px solid rgba(255,255,255,0.05)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
+                    <span style={{ fontSize: '12px', fontWeight: 'bold' }}>{c.city}</span>
+                    <span style={{ fontSize: '10px', color: c.predicted_hike > 50 ? '#ef4444' : '#fbbf24' }}>
+                      {Math.round(c.current_aqi)} → {Math.round(c.future_aqi)}
+                      {c.predicted_hike > 0 ? ` (+${Math.round(c.predicted_hike)})` : ''}
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', gap: '5px' }}>
+                    <div style={{ flex: 1 }}>
+                       <div style={{ height: '3px', background: 'rgba(255,255,255,0.1)', borderRadius: '2px', overflow: 'hidden' }}>
+                          <div style={{ height: '100%', width: `${Math.min(c.current_aqi/4, 100)}%`, background: '#22c55e' }} />
+                       </div>
+                       <span style={{ fontSize: '8px', opacity: 0.4 }}>CURRENT AQI</span>
+                    </div>
+                    <div style={{ flex: 1 }}>
+                       <div style={{ height: '3px', background: 'rgba(255,255,255,0.1)', borderRadius: '2px', overflow: 'hidden' }}>
+                          <div style={{ height: '100%', width: `${Math.min(c.future_aqi/4, 100)}%`, background: c.future_aqi > c.current_aqi ? '#ef4444' : '#fbbf24' }} />
+                       </div>
+                       <span style={{ fontSize: '8px', opacity: 0.4 }}>PROJECTED AQI</span>
+                    </div>
+                  </div>
+                </div>
+             ))}
+          </div>
+
+          <div style={{ marginTop: 'auto' }}>
+            <button 
+            onClick={() => {
+              setSelectedCityName("");
+              setShowRiskModal(true);
+            }}
+            style={{
+              padding: '14px', background: '#fbbf24', color: '#000', border: 'none',
+              borderRadius: '12px', fontWeight: 'bold', fontSize: '13px', cursor: 'pointer',
+              marginBottom: '20px'
+            }}>
+            🔍 SELECT CITY TO ANALYZE
+          </button>
+          </div>
+        </aside>
+
+        {/* Map Container */}
+        <main style={{ flex: 1, position: 'relative' }}>
+          
+          {/* Modal Overlay */}
+          {showRiskModal && (
+            <div style={{
+              position: 'absolute', inset: 0, zIndex: 10000,
+              background: 'rgba(0,0,0,0.9)', backdropFilter: 'blur(12px)',
+              display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '40px'
+            }}>
+              <div style={{
+                width: '100%', maxWidth: '700px', background: '#0f0f0f', border: '1px solid rgba(255,255,255,0.1)',
+                borderRadius: '24px', padding: '40px', boxShadow: '0 24px 64px rgba(0,0,0,0.8)'
+              }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '32px' }}>
+                  <h2 style={{ fontSize: '24px', fontWeight: 800 }}>Risk Intelligence Report</h2>
+                  <button onClick={() => setShowRiskModal(false)} style={{ background: 'rgba(255,255,255,0.05)', border: 'none', color: '#fff', width: '40px', height: '40px', borderRadius: '50%', cursor: 'pointer', fontSize: '20px' }}>×</button>
+                </div>
+
+                {!selectedCityName ? (
+                  <div style={{ maxHeight: '400px', overflowY: 'auto', paddingRight: '10px' }}>
+                    <p style={{ fontSize: '14px', opacity: 0.6, marginBottom: '20px' }}>Choose a city to generate a real-time risk assessment:</p>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                      {cityData.map(c => (
+                        <button 
+                          key={c.city}
+                          onClick={() => setSelectedCityName(c.city)}
+                          style={{
+                            padding: '15px', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.05)',
+                            borderRadius: '12px', color: '#fff', textAlign: 'left', cursor: 'pointer', fontSize: '14px'
+                          }}
+                        >
+                          {c.city}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <div>
+                    {cityData.filter(c => c.city === selectedCityName).map(c => (
+                      <div key={c.city}>
+                         <div style={{ display: 'flex', alignItems: 'baseline', gap: '15px', marginBottom: '30px' }}>
+                            <h1 style={{ margin: 0, fontSize: '42px', fontWeight: 900 }}>{c.city}</h1>
+                            <span style={{ fontSize: '14px', opacity: 0.4 }}>REPORT GENERATED : {new Date().toLocaleTimeString()}</span>
+                         </div>
+                         
+                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px' }}>
+                            <div style={{ background: 'rgba(255,255,255,0.02)', padding: '30px', borderRadius: '20px', border: '1px solid rgba(255,255,255,0.05)' }}>
+                               <span style={{ fontSize: '10px', color: '#fbbf24', textTransform: 'uppercase', letterSpacing: '2px' }}>FOREST SENSITIVITY INDEX</span>
+                               <div style={{ fontSize: '64px', fontWeight: 900, margin: '15px 0', color: c.risk > 50 ? '#ef4444' : '#fbbf24' }}>
+                                 {c.risk}
+                               </div>
+                               <div style={{ fontSize: '14px', fontWeight: 'bold', color: c.risk > 50 ? '#ef4444' : '#fbbf24' }}>
+                                 {c.risk > 50 ? '● EXTREME PRIORITY' : '● STABLE AREA'}
+                               </div>
+                            </div>
+
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                               <div style={{ background: 'rgba(255,255,255,0.02)', padding: '15px', borderRadius: '15px', border: '1px solid rgba(255,255,255,0.05)' }}>
+                                  <span style={{ fontSize: '10px', opacity: 0.4 }}>CURRENT AQI</span>
+                                  <div style={{ fontSize: '18px', fontWeight: 'bold', marginTop: '5px' }}>{Math.round(c.current_aqi)}</div>
+                               </div>
+                               <div style={{ background: 'rgba(255,255,255,0.02)', padding: '15px', borderRadius: '15px', border: '1px solid rgba(255,255,255,0.05)' }}>
+                                  <span style={{ fontSize: '10px', opacity: 0.4 }}>PROJECTED 24H AQI</span>
+                                  <div style={{ fontSize: '18px', fontWeight: 'bold', color: c.future_aqi > c.current_aqi ? '#ef4444' : '#fbbf24', marginTop: '5px' }}>{Math.round(c.future_aqi)}</div>
+                               </div>
+                               <div style={{ background: 'rgba(0,255,0,0.04)', padding: '15px', borderRadius: '15px', border: '1px solid rgba(0,255,0,0.1)' }}>
+                                  <span style={{ fontSize: '10px', color: '#32cd32' }}>WEATHER TYPE</span>
+                                  <div style={{ fontSize: '18px', fontWeight: 'bold', color: '#32cd32', marginTop: '5px' }}>{c.weather.toUpperCase()}</div>
+                               </div>
+                            </div>
+                         </div>
+
+                         <button 
+                          onClick={() => setSelectedCityName("")}
+                          style={{
+                            marginTop: '32px', width: '100%', padding: '15px', background: 'transparent',
+                            border: '1px solid rgba(255,255,255,0.1)', borderRadius: '12px', color: 'rgba(255,255,255,0.4)',
+                            cursor: 'pointer', fontSize: '12px', fontWeight: 'bold'
+                          }}
+                         >
+                           ← BACK TO CITY SELECTION
+                         </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
-          ))}
-          {fetchingCity && <div style={{ fontSize: '9px', color: '#0ea5e9' }}>Refreshing data...</div>}
-        </div>
+          )}
 
-        {/* Backend Tools Panel */}
-        {showControlCenter && (
+          <MapContainer
+            center={[20.5, 78.96]}
+            zoom={5}
+            style={{ width: '100%', height: '100%' }}
+            zoomControl={true}
+          >
+            <InvalidateOnMount />
+            <TileLayer url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png" />
+
+            {cityData.map((c, i) => (
+              <CircleMarker 
+                key={`city-${i}`} center={[c.lat, c.lon]} radius={8}
+                pathOptions={{ color: '#fff', weight: 1, fillColor: '#0ea5e9', fillOpacity: 0.8 }}
+              >
+                <Tooltip direction="top">
+                  <div style={{ padding: 4 }}>
+                    <strong>{c.city}</strong><br/>
+                    Risk Score: <span style={{ color: '#fbbf24' }}>{c.risk}</span>
+                  </div>
+                </Tooltip>
+              </CircleMarker>
+            ))}
+
+            {fires.map((fire, i) => (
+              <CircleMarker 
+                key={`fire-${i}`} center={[fire.latitude, fire.longitude]} radius={getRadius(fire.frp)}
+                pathOptions={{ color: getColor(fire.frp), fillColor: getColor(fire.frp), fillOpacity: 0.7, weight: 0.5 }}
+              >
+                <Tooltip direction="top" sticky>
+                  <div style={{ fontSize: '11px' }}>FRP: {fire.frp} MW</div>
+                </Tooltip>
+              </CircleMarker>
+            ))}
+          </MapContainer>
+
+          {/* Legend */}
           <div style={{
-            position: 'absolute', top: 70, right: 20, zIndex: 9000, width: 350,
-            background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(10px)',
-            border: '1px solid rgba(255,255,255,0.1)', borderRadius: 12,
-            padding: '16px', display: 'flex', flexDirection: 'column', gap: '8px',
-            boxShadow: '0 8px 32px rgba(0,0,0,0.8)',
-            animation: 'fadeInDown 0.2s ease-out'
+            position: 'absolute', bottom: 32, right: 24, zIndex: 9000,
+            background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(12px)',
+            border: '1px solid rgba(255,255,255,0.1)', borderRadius: '16px',
+            padding: '16px', fontSize: '11px', color: 'rgba(255,255,255,0.7)'
           }}>
-            <h3 style={{ margin: 0, fontSize: '14px', color: '#fbbf24', textTransform: 'uppercase', letterSpacing: '1px' }}>Tools & Scripts</h3>
-          
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: '8px' }}>
-            <button disabled={running} onClick={() => runCommand('fire')} style={btnStyle}>NASA Fire</button>
-            <button disabled={running} onClick={() => runCommand('ml')} style={btnStyle}>Run ML</button>
-            <button disabled={running} onClick={() => runCommand('aqi')} style={btnStyle}>Gen AQI</button>
-            <button disabled={running} onClick={() => {
-              const city = prompt("Enter city name:", "Delhi");
-              if (city) runCommand('weather', { city });
-            }} style={btnStyle}>Weather</button>
-          </div>
-
-          <textarea 
-            readOnly 
-            value={logs} 
-            placeholder="Terminal Output..."
-            style={{ 
-              marginTop: '12px', width: '100%', height: 250, background: '#0a0a0a', 
-              color: '#32cd32', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', 
-              padding: '10px', fontFamily: 'monospace', fontSize: '11px', 
-              resize: 'none', outline: 'none', boxSizing: 'border-box'
-            }} 
-          />
-          </div>
-        )}
-
-        {/* The map itself — explicit px height so Leaflet can measure it */}
-        <MapContainer
-          center={[20.5, 78.96]}
-          zoom={5}
-          style={{ width: '100%', height: '100%' }}
-          zoomControl={true}
-          scrollWheelZoom={true}
-        >
-          <InvalidateOnMount />
-          <TileLayer
-            url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
-            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/">CARTO</a>'
-            maxZoom={19}
-          />
-
-          {/* City Markers (from Backend) */}
-          {cityData.map((c, i) => (
-            <CircleMarker 
-              key={`city-${i}`}
-              center={[c.lat, c.lon]}
-              radius={7}
-              pathOptions={{ color: '#fff', weight: 1, fillColor: '#0ea5e9', fillOpacity: 0.8 }}
-            >
-              <Tooltip direction="top" permanent={false}>
-                <div style={{ padding: 4, minWidth: 100 }}>
-                  <div style={{ fontWeight: 'bold', borderBottom: '1px solid #ddd', pb: 2, mb: 2 }}>{c.city}</div>
-                  {c.error ? <div style={{ color: 'red' }}>Offline</div> : (
-                    <>
-                      <div>🌡️ {c.temp}°C</div>
-                      <div>💨 {c.wind} m/s</div>
-                      <div style={{ color: '#fbbf24', fontWeight: 'bold', mt: 1 }}>Risk: {c.risk}</div>
-                      <div style={{ fontSize: '9px', opacity: 0.7 }}>{c.weather}</div>
-                    </>
-                  )}
+            <div style={{ marginBottom: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '1px' }}>Radiative Power</div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              {[['#ffaa00', 'Low'], ['#ff6600', 'Moderate'], ['#ff2020', 'High']].map(([c, l]) => (
+                <div key={c} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <span style={{ width: 10, height: 10, borderRadius: '50%', background: c }} />
+                  {l}
                 </div>
-              </Tooltip>
-            </CircleMarker>
-          ))}
-
-          {fires.map((fire, i) => (
-            <CircleMarker
-              key={i}
-              center={[fire.latitude, fire.longitude]}
-              radius={getRadius(fire.frp)}
-              pathOptions={{
-                color: getColor(fire.frp),
-                fillColor: getColor(fire.frp),
-                fillOpacity: 0.7,
-                weight: 0.5,
-                opacity: 0.9,
-              }}
-            >
-              <Tooltip direction="top" sticky>
-                <div style={{ fontFamily: 'monospace', fontSize: '11px', lineHeight: 1.6 }}>
-                  <div style={{ color: '#ef4444', fontWeight: 700, marginBottom: 4 }}>🔥 Active Hotspot</div>
-                  <div>Lat / Lon: {fire.latitude?.toFixed(4)}, {fire.longitude?.toFixed(4)}</div>
-                  <div>Power: {fire.frp ? `${Number(fire.frp).toFixed(1)} MW` : 'N/A'}</div>
-                  <div>Brightness: {fire.bright_ti4 ? `${(fire.bright_ti4 - 273.15).toFixed(1)}°C` : 'N/A'}</div>
-                  <div>Time: {fire.acq_time ?? '—'}  ({fire.daynight === 'D' ? '☀ Day' : '🌙 Night'})</div>
-                </div>
-              </Tooltip>
-            </CircleMarker>
-          ))}
-        </MapContainer>
-
-        {/* Legend */}
-        <div style={{
-          position: 'absolute', bottom: 32, right: 20, zIndex: 9000,
-          background: 'rgba(0,0,0,0.65)', backdropFilter: 'blur(8px)',
-          border: '1px solid rgba(255,255,255,0.1)', borderRadius: 12,
-          padding: '12px 16px', fontSize: '11px', fontFamily: 'monospace',
-          color: 'rgba(255,255,255,0.6)',
-        }}>
-          <div style={{ marginBottom: 6, fontWeight: 700, color: 'rgba(255,255,255,0.4)', textTransform: 'uppercase', letterSpacing: '0.1em' }}>FRP Legend</div>
-          {[['#ffaa00', '< 50 MW — Low'], ['#ff6600', '50–200 MW — Moderate'], ['#ff2020', '> 200 MW — High']].map(([c, l]) => (
-            <div key={c} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-              <span style={{ width: 10, height: 10, borderRadius: '50%', background: c, display: 'inline-block' }} />
-              {l}
+              ))}
             </div>
-          ))}
-          <div style={{ marginTop: 8, color: 'rgba(255,255,255,0.3)' }}>Size ∝ Radiative Power</div>
-        </div>
-
-        {/* Info card */}
-        <div style={{
-          position: 'absolute', bottom: 32, left: 20, zIndex: 9000, maxWidth: 280,
-          background: 'rgba(0,0,0,0.65)', backdropFilter: 'blur(8px)',
-          border: '1px solid rgba(255,255,255,0.1)', borderRadius: 16,
-          padding: '16px 20px', fontSize: '12px', lineHeight: 1.6,
-          color: 'rgba(255,255,255,0.7)',
-        }}>
-          <div style={{ fontWeight: 700, color: 'rgba(255,255,255,0.35)', fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.15em', marginBottom: 8 }}>Satellite Source</div>
-          NASA FIRMS · VIIRS S-NPP NRT<br />
-          Resolution: <span style={{ color: '#ef4444' }}>375m</span><br />
-          Coverage: <span style={{ color: '#ef4444' }}>BBOX 68-97°E, 6-37°N</span><br />
-          Refresh: every 5 min
-        </div>
+          </div>
+        </main>
       </div>
 
       <style>{`
         @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.3} }
-        @keyframes spin  { to{transform:rotate(360deg)} }
-        @keyframes fadeInDown { from{opacity:0; transform:translateY(-10px)} to{opacity:1; transform:translateY(0)} }
-        .leaflet-container { background: #1a1a1a !important; }
+        .leaflet-container { background: #0a0a0a !important; }
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); borderRadius: 10px; }
       `}</style>
     </div>
   )

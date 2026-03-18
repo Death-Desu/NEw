@@ -1,103 +1,102 @@
 import pandas as pd 
 import requests
+import json
+import os
 from math import radians, sin, cos, sqrt, atan2
+from fire_math import calculate_aqi_hike
 
-df = pd.read_csv("resources/fire.csv")
-
-
-
-cities = {
-    "Lucknow": (26.83928, 80.92313),
-    "Jaipur": (26.9196, 75.7878),
-    "Delhi" : (28.6520, 77.2315)
-}
-
-
-df["acq_date"] = pd.to_datetime(df["acq_date"])
+# Constants
+CITY_JSON = "resources/cities.json"
+FIRE_CSV = "resources/fire.csv"
+OUTPUT_JSON = "resources/city_risk.json"
+WEATHER_TOKEN = "aec3901ebd406cbf3cc93c0a668bb0df"
 
 def distance(lat1, lon1, lat2, lon2):
-
     R = 6371
-
-    dlat = radians(lat2 - lat1)
-    dlon = radians(lon2 - lon1)
-
+    dlat, dlon = radians(lat2 - lat1), radians(lon2 - lon1)
     a = sin(dlat/2)**2 + cos(radians(lat1))*cos(radians(lat2))*sin(dlon/2)**2
-
     c = 2 * atan2(sqrt(a), sqrt(1-a))
-
     return R * c
 
-rows = []
+def get_weather(lat, lon):
+    url = f"https://api.openweathermap.org/data/2.5/weather?lat={lat}&lon={lon}&appid={WEATHER_TOKEN}&units=metric"
+    try:
+        response = requests.get(url, timeout=5)
+        if response.status_code == 200:
+            data = response.json()
+            return {
+                "wind_speed": data["wind"]["speed"],
+                "wind_deg": data["wind"]["deg"],
+                "humidity": data["main"]["humidity"],
+                "temperature": data["main"]["temp"],
+                "description": data["weather"][0]["description"]
+            }
+    except Exception as e:
+        print(f"Weather error for {lat},{lon}: {e}")
+    return None
 
-for date, group in df.groupby("acq_date"):
+def calculate_risk():
+    if not os.path.exists(CITY_JSON) or not os.path.exists(FIRE_CSV):
+        print("Missing required files.")
+        return
 
-    for city, (clat, clon) in cities.items():
+    # Load cities
+    with open(CITY_JSON, "r") as f:
+        cities = json.load(f)
 
-        fire_count = 0
-        total_frp = 0
+    # Load fire data
+    df = pd.read_csv(FIRE_CSV)
+    df["acq_date"] = pd.to_datetime(df["acq_date"])
+    df["latitude"] = df["latitude"].astype(float)
+    df["longitude"] = df["longitude"].astype(float)
+    df["frp"] = df["frp"].astype(float)
+    
+    latest_date = df["acq_date"].max()
+    print(f"Calculating Risk for {latest_date.date()} across {len(cities)} cities...")
+    
+    group = df[df["acq_date"] == latest_date]
+    risk_results = []
 
+    for city in cities:
+        cname, clat, clon = city["city"], city["lat"], city["lon"]
+        fire_count, total_frp = 0, 0
+
+        # Optimization: Filter fires within 600km first for aqi hike logic consistency
         for _, fire in group.iterrows():
-
             d = distance(clat, clon, fire.latitude, fire.longitude)
-
-            if d < 500:   # fires within 500 km
+            if d < 600:
                 fire_count += 1
                 total_frp += fire.frp
 
-        rows.append({
-            "date": date,
-            "city": city,
-            "fire_count": fire_count,
-            "total_frp": total_frp
-        })
+        # Get live weather
+        weather = get_weather(clat, clon)
+        if weather:
+            # Risk score calculation
+            risk_score = round((fire_count * total_frp * (weather["wind_speed"] + 1)) / 1000, 2)
+            
+            # Predict AQI Hike based on latest fires
+            _, aqi_hike = calculate_aqi_hike(group, clat, clon, weather["wind_deg"], weather["wind_speed"])
+            
+            risk_results.append({
+                "city": cname,
+                "lat": clat,
+                "lon": clon,
+                "date": str(latest_date.date()),
+                "fire_count": fire_count,
+                "total_frp": round(total_frp, 2),
+                "temp": weather["temperature"],
+                "wind": weather["wind_speed"],
+                "humidity": weather["humidity"],
+                "weather": weather["description"],
+                "risk_score": risk_score,
+                "predicted_hike": round(aqi_hike, 1)
+            })
+            print(f"City: {cname} | Risk: {risk_score} | Hike: {aqi_hike}")
 
-dataset = pd.DataFrame(rows)
+    with open(OUTPUT_JSON, "w") as f:
+        json.dump(risk_results, f)
+    
+    print("\nRisk calculation complete.")
 
-print(dataset.head())
-
-
-
-token = "aec3901ebd406cbf3cc93c0a668bb0df"
-
-
-def get_weather(lat, lon):
-    url = f"https://api.openweathermap.org/data/2.5/weather?lat={lat}&lon={lon}&appid={token}"
-
-    response = requests.get(url, timeout= 5)
-
-    data = response.json() 
-
-    return {
-            "wind_speed": data["wind"]["speed"],
-            "wind_deg": data["wind"]["deg"],
-            "humidity": data["main"]["humidity"],
-            "temperature": data["main"]["temp"]
-        }
-
-import json
-
-risk_results = []
-for i, row in dataset.iterrows():
-    lat, lon = cities[row["city"]]
-    try:
-        weather = get_weather(lat, lon)
-        row_data = {
-            "city": row["city"],
-            "date": str(row["date"]),
-            "fire_count": int(row["fire_count"]),
-            "total_frp": float(row["total_frp"]),
-            "temp": weather["temperature"],
-            "wind": weather["wind_speed"],
-            "humidity": weather["humidity"],
-            "risk_score": round((row["fire_count"] * row["total_frp"] * (weather["wind_speed"] / 10)) / 100, 2)
-        }
-        risk_results.append(row_data)
-    except Exception as e:
-        print(f"Error processing {row['city']}: {e}")
-
-with open("resources/city_risk.json", "w") as f:
-    json.dump(risk_results, f)
-
-print("\nRisk calculation complete. Saved to resources/city_risk.json")
-
+if __name__ == "__main__":
+    calculate_risk()
