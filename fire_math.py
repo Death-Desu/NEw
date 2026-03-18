@@ -114,4 +114,8 @@ def calculate_aqi_hike(group, city_lat, city_lon, wind_deg, wind_speed):
 
     aqi_hike = pm25_to_aqi(pm25)
 
+<<<<<<< HEAD
     return pm25, aqi_hike
+=======
+    return pm25, aqi_hike
+>>>>>>> 3e5ad85545c82cd8cd8c6001d67b7628eaca4837

@@ -1,15 +1,21 @@
 import rasterio 
 
-land = rasterio.open("S_Hackathon/resources/land_cover.tif")
-
-#print(set(land.read(1).flatten()))
-
-def is_agriculture(lat,lon):
+# Use relative path for the land cover dataset
+try:
+    land = rasterio.open("resources/land_cover.tif")
+except Exception:
     try:
-        row, col = land.index(lon,lat)
-        value = land.read(1)[row,col]
-
-        return value == 4 #agriculture
-    
+        land = rasterio.open("S_Hackathon/resources/land_cover.tif")
     except:
-        return False 
+        land = None
+
+def is_agriculture(lat, lon):
+    if land is None:
+        return True # Fallback if data missing
+        
+    try:
+        row, col = land.index(lon, lat)
+        value = land.read(1)[row, col]
+        return value == 4  # Value 4 typically represents agriculture in this dataset
+    except:
+        return False
